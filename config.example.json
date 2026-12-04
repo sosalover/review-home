@@ -2,5 +2,6 @@
   "org": "your-github-org",
   "cloneRoots": ["~/code"],
   "refreshMinutes": 5,
-  "floatingDays": 14
+  "floatingDays": 14,
+  "jira": { "cloudId": null }
 }

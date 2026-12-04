@@ -60,8 +60,28 @@ skill. BRIEF.md says which PRs have one. A log is for a human reviewer who will 
   page starts private; sharing it is the user's step. The home page shows the link from that file.
 `;
 
+const PROJECTS = path.join(os.homedir(), '.review-home', 'projects');
+/** Projects you created (P on the home page): one project.json per folder. */
+export function listProjects(root = PROJECTS) {
+  let dirs = [];
+  try { dirs = fs.readdirSync(root); } catch { return []; }
+  return dirs.map((d) => { try { return JSON.parse(fs.readFileSync(path.join(root, d, 'project.json'), 'utf8')); } catch { return null; } })
+    .filter((p) => p && p.id && Array.isArray(p.keys)).map((p) => ({ description: '', sessions: [], ...p }));
+}
+export function saveProject(p, root = PROJECTS) {
+  const dir = path.join(root, slug(p.id));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(p, null, 2) + '\n');
+}
+/** Forget a project. Its folder, brief and decision log are left where they are. */
+export function removeProject(id, root = PROJECTS) { try { fs.unlinkSync(path.join(root, slug(id), 'project.json')); } catch { /* already gone */ } }
+/** The created project a set of Jira keys belongs to: one of its keys directly, or a ticket whose parent is one. */
+export function projectFor(keys, projects, jira) {
+  return projects.find((p) => keys.some((k) => p.keys.includes(k) || p.keys.includes(jira.issues[k]?.epic))) || null;
+}
+
 /** Write the project folder the orchestrator session runs in. Returns the folder. */
-export function writeProject({ epic, prs, clones, sessions, live, jira, nextStep }) {
+export function writeProject({ epic, prs, clones, sessions, live, jira, nextStep, loose = [] }) {
   const dir = projectDir(epic.id);
   fs.mkdirSync(path.join(dir, 'decisions'), { recursive: true });
   const when = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -86,6 +106,15 @@ export function writeProject({ epic, prs, clones, sessions, live, jira, nextStep
       out.push(`    - transcript: ${s.file}`);
     }
     out.push('');
+  }
+  out.push(`## Sessions with no pull request yet (${loose.length})`, '');
+  if (!loose.length) out.push('None.', '');
+  for (const s of loose) {
+    const l = live.get(s.id);
+    out.push(`- "${s.title}" id ${s.id}`);
+    out.push(`  - ${l ? `running as "${l.name}" (${l.status})` : 'not running'}; permission mode ${s.mode || 'unknown'}; last active ${when(s.lastActive)}`);
+    out.push(`  - directory: ${s.cwd}${[...s.branches].length ? `, branch ${[...s.branches].pop()}` : ''}`);
+    out.push(`  - transcript: ${s.file}`, '');
   }
   fs.writeFileSync(path.join(dir, 'BRIEF.md'), out.join('\n'));
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), INSTRUCTIONS(epic.title));

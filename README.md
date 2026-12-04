@@ -44,14 +44,15 @@ This links `/pre-pr-review` and `/update-decision-log` into `~/.claude/skills` a
 | s | Same, but stacked under the session already showing (tmux only) |
 | d | Page through the PR's diff |
 | m | Mark your PR ready for review and pick a reviewer from a ranked list (asks before it does anything) |
-| N | Start a session in any cloned repo, with no PR |
+| `n` | Start a session in any cloned repo; the selected PR's repo is offered first. From a project you created, the session is attached to it |
+| `P` | Create a project from a Jira ticket assigned to you |
+| `x` on a project you created | Remove it (its folder and logs are kept) |
 | x on a session without a PR | Close it: it leaves the list, and its pane is closed if it was opened from here. The transcript is kept |
 | H | Show or hide closed sessions; `x` on a closed one brings it back |
 | a | List artifact and document links from the PR's sessions (or the whole project's); Enter opens one |
 | l | Show the decision log for the PR, or for the project when its heading is selected |
 | Enter on a project heading | Open the project's orchestrator session |
 | Ctrl+] | Jump between the home pane and the session pane (tmux only) |
-| `n` | Start a new Claude Code session in the local clone |
 | `o` | Open the PR in the browser |
 | `r` | Refresh (also runs every `refreshMinutes`) |
 | `q` | Quit |
@@ -71,11 +72,14 @@ Optional. Copy `config.example.json` to `config.json` (it is git-ignored) and ch
 | Key | Default | What it does |
 | --- | --- | --- |
 | `org` | none | GitHub organization to limit PR searches to. Also needed for `p` (the people list). |
-| `cloneRoots` | `~/code`, `~/src`, `~/projects`, `~/Documents/GitHub` | Folders holding your local clones, one level deep. Used to link sessions to PRs and for `n` / `N`. |
+| `cloneRoots` | `~/code`, `~/src`, `~/projects`, `~/Documents/GitHub` | Folders holding your local clones, one level deep. Used to link sessions to PRs and for `n`. |
 | `refreshMinutes` | `5` | How often the page refreshes itself. |
 | `floatingDays` | `14` | How far back "In progress, no PR yet" looks. |
 
 ### Jira (optional)
+
+`P` needs no setup beyond the Atlassian connector being connected in Claude: the app has no Jira credentials, so it asks a headless `claude -p` run to list your open tickets (about ten seconds, and it uses a little of your Claude usage). Set `jira.cloudId` in `config.json` to skip the site lookup. A project made this way collects PRs and PR-less sessions whose branch or title carries its key, or the key of a ticket whose parent it is.
+
 
 To group pull requests by Jira epic, put a cache of your tickets in `data/jira-cache.json` (git-ignored),
 in the shape of `data/jira-cache.example.json`. PRs are matched on the Jira key in their title or branch

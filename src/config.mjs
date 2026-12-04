@@ -11,6 +11,7 @@ export const DEFAULTS = {
   cloneRoots: ['~/code', '~/src', '~/projects', '~/Documents/GitHub', '~/Documents/Github'],
   refreshMinutes: 5,
   floatingDays: 14,
+  jira: { cloudId: null }, // Atlassian site id for the ticket picker; found automatically when left out
 };
 
 /** config.json in the checkout, over the defaults. The file is optional: copy config.example.json to start one. */

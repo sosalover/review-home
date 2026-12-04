@@ -16,7 +16,7 @@ npm start          # the home page; run it inside tmux to keep it beside your se
 
 | # | Step | Who | Where | What comes out |
 | --- | --- | --- | --- | --- |
-| 1 | Work | You and a Claude session | Any repo. Start one with `N` on the home page, or `n` on a PR | Code on a branch. The session shows under "In progress, no PR yet" as `working` |
+| 1 | Work | You and a Claude session | Any repo. Start one with `n` on the home page | Code on a branch. The session shows under "In progress, no PR yet" as `working` |
 | 2 | Pre-PR review | The session, plus a fresh reviewer agent | `/pre-pr-review` in the session | A draft description and the review findings. The session shows as `log drafted` |
 | 3 | Approval | You | In the session | You read the findings and the decision log, and approve or send it back. The session shows as `approved` |
 | 4 | Open the PR | The session | `gh pr create` | A pull request whose description is the approved draft |
@@ -84,7 +84,7 @@ touching anything else in the description:
 
 ## Projects
 
-A project is a Jira epic and its pull requests, or, without a Jira cache, a repository and its pull requests. Enter on a project heading opens its orchestrator
+A project is a Jira epic and its pull requests, or, without a Jira cache, a repository and its pull requests. You can also create one before any work exists: `P` lists the Jira tickets assigned to you, and the one you pick becomes a project that collects pull requests and sessions carrying its key (or the key of a ticket under it). Enter on a project heading opens its orchestrator
 session, which can:
 
 - read the transcripts of the project's sessions;
