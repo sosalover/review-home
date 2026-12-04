@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { whoami, orgMembers, fetchPerson, stageOf, suggestReviewers, markReady } from './github.mjs';
-import { findClones, scanSessions, sessionsFor, liveSessions, artifactsFor } from './sessions.mjs';
+import { findClones, scanSessions, sessionsFor, liveSessions, artifactsFor, prPrompt } from './sessions.mjs';
 import os from 'node:os';
 import { writeProject, projectDir, projectLogPath, projectLogUrl, listProjects, saveProject, removeProject, projectFor } from './project.mjs';
 import { loadJira, epicOf, keysOf, keysIn, cachedTickets, fetchMyTickets, mergeTickets } from './jira.mjs';
@@ -290,7 +290,7 @@ function frame(cols, rows) {
   }
   if (state.mode === 'repos') {
     const P = state.repos, list = filteredRepos();
-    out.push(fit([seg(P.project ? ` New session for ${P.project.id}, in: ` : ' New session in: ', 'bold'), seg(P.filter), seg('▏', 'accent')], cols));
+    out.push(fit([seg(P.pr ? ` New session for ${P.pr.repoShort} #${P.pr.number}, in: ` : P.project ? ` New session for ${P.project.id}, in: ` : ' New session in: ', 'bold'), seg(P.filter), seg('▏', 'accent')], cols));
     P.idx = Math.min(Math.max(P.idx, 0), Math.max(0, list.length - 1));
     const h = rows - 6, start = Math.max(0, Math.min(P.idx - Math.floor(h / 2), list.length - h));
     list.slice(start, start + h).forEach((dir, i) => out.push(fit([seg(`  ${pad(path.basename(dir), 40)} `), seg(dir, 'dim')], cols, start + i === P.idx)));
@@ -494,7 +494,10 @@ function onKey(k) {
         // A session started for a project gets a known id, so it can be listed under the project from the start.
         const id = randomUUID(), pj = P.project;
         if (pj) saveProject({ ...pj, sessions: [...pj.sessions, id] });
-        runClaude(['--session-id', id, ...(pj ? ['-n', pj.title.slice(0, 60)] : [])], list[P.idx], `s-${id.slice(0, 8)}`, false);
+        // From a PR row the session is told which PR it is for, and takes the PR's pane name (so x on the row
+        // shuts it down) unless another session for that PR already has it.
+        const name = P.pr && !paneFor(windowName(P.pr)) ? windowName(P.pr) : `s-${id.slice(0, 8)}`;
+        runClaude(['--session-id', id, ...(pj ? ['-n', pj.title.slice(0, 60)] : []), ...(P.pr ? [prPrompt(P.pr, P.kind)] : [])], list[P.idx], name, false);
         if (pj) state.msg += ` · attached to ${pj.id}`;
       }
     }
@@ -614,7 +617,7 @@ function onKey(k) {
     // New session in any repo. The selected PR's repo is offered first; on a project you created, the session is attached to it.
     const g = proj || t.data && groupsFor(t.data, t.login === state.me).find((x) => (p && x.prs.includes(p)) || (cur?.item.session && x.sessions.includes(cur.item.session)));
     state.mode = 'repos';
-    state.repos = { filter: '', idx: 0, project: g?.created ? listProjects().find((x) => x.id === g.created.id) : null, first: p ? (state.clones.get(p.repo.toLowerCase()) || [])[0] : cur?.item.session?.cwd };
+    state.repos = { filter: '', idx: 0, project: g?.created ? listProjects().find((x) => x.id === g.created.id) : null, first: p ? (state.clones.get(p.repo.toLowerCase()) || [])[0] : cur?.item.session?.cwd, pr: p || null, kind: p ? cur.item.kind : null };
   }
   else if (k === 'P') {
     const T = state.tickets;
