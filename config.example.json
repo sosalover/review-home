@@ -1,0 +1,6 @@
+{
+  "org": "your-github-org",
+  "cloneRoots": ["~/code"],
+  "refreshMinutes": 5,
+  "floatingDays": 14
+}

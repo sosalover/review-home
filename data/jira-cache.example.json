@@ -1,0 +1,11 @@
+{
+  "fetchedAt": "2026-01-15",
+  "site": "https://your-site.atlassian.net",
+  "epics": {
+    "SHOP-100": { "summary": "Checkout redesign", "description": "A new one-page checkout with saved payment methods.", "descriptionSource": "jira" }
+  },
+  "issues": {
+    "SHOP-101": { "summary": "Checkout: address autocomplete", "status": "In Progress", "epic": "SHOP-100" },
+    "SHOP-117": { "summary": "Fix flaky cart test", "status": "To Do", "epic": null }
+  }
+}

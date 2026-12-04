@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Read or write the standard block (project context, goals, decision log) in a pull request description.
+//   decision-log.mjs read  <pr-url-or-number>
+//   decision-log.mjs write <pr-url-or-number> <markdown-file>
+//   decision-log.mjs draft        print where this branch's draft lives before it has a PR
+//   decision-log.mjs approve      record that the user approved the draft and the files as they are now
+//   decision-log.mjs check        exit 0 if that approval still matches the draft and the files
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+export const START = '<!-- decision-log:start v1 -->';
+export const END = '<!-- decision-log:end -->';
+const REQUIRED = ['## Project context', '## Goals of this PR', '## Decision log'];
+const BLOCK = /<!-- decision-log:start[^>]*-->([\s\S]*?)<!-- decision-log:end -->/;
+
+/** The log inside a PR description, or null. */
+export function extract(body) { const m = (body || '').match(BLOCK); return m ? m[1].trim() : null; }
+/** The description with its log replaced by `log`, or with the log appended if it had none. */
+export function splice(body, log) {
+  const block = `${START}\n${log.trim()}\n${END}`;
+  body = (body || '').replace(/\r\n/g, '\n');
+  // A function replacement, so "$" in the log is not read as a replacement pattern.
+  return BLOCK.test(body) ? body.replace(BLOCK, () => block) : `${body.trimEnd()}\n\n${block}\n`;
+}
+
+// Real paths on both sides: the skill folder is usually reached through a symlink (~/.claude/skills),
+// and Node resolves the link for import.meta.url but not for process.argv[1].
+const runDirectly =
+  Boolean(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+
+if (runDirectly) {
+  const [cmd, pr, file] = process.argv.slice(2);
+  if (['draft', 'approve', 'check'].includes(cmd)) {
+    // Inside .git, so the draft is never committed; one file per branch.
+    const git = (args, env) => execFileSync('git', args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+    const branch = (git(['branch', '--show-current']) || 'detached').replace(/[^A-Za-z0-9_.-]/g, '-');
+    const draft = path.resolve(git(['rev-parse', '--git-path', `decision-log-${branch}.md`]));
+    if (cmd === 'draft') { console.log(draft); process.exit(0); }
+    // What was approved: the draft's text, and the tracked and untracked files as they stand. Hashing
+    // the working tree (through a throwaway index) gives the same answer before and after committing it.
+    const state = () => {
+      const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-log-')), 'index');
+      git(['add', '-A'], { GIT_INDEX_FILE: index });
+      return `${git(['write-tree'], { GIT_INDEX_FILE: index })} ${createHash('sha256').update(fs.readFileSync(draft)).digest('hex')}`;
+    };
+    const mark = `${draft}.approved`;
+    if (!fs.existsSync(draft)) { console.error(`No draft for this branch at ${draft}. Run the pre-pr-review skill first.`); process.exit(1); }
+    const missing = REQUIRED.filter((h) => !new RegExp(`^${h}`, 'm').test(fs.readFileSync(draft, 'utf8')));
+    if (missing.length) { console.error(`The draft is missing: ${missing.join(', ')}`); process.exit(1); }
+    if (cmd === 'approve') { fs.writeFileSync(mark, state() + '\n'); console.log('Approval recorded for this branch.'); process.exit(0); }
+    if (!fs.existsSync(mark)) { console.error('The user has not approved the review results and decision log for this branch.'); process.exit(1); }
+    if (fs.readFileSync(mark, 'utf8').trim() !== state()) { console.error('The files or the draft changed after the user approved them, so the approval no longer applies.'); process.exit(1); }
+    console.log('Approved, and nothing has changed since.');
+    process.exit(0);
+  }
+  if (!['read', 'write'].includes(cmd) || !pr || (cmd === 'write' && !file)) { console.error('usage: decision-log.mjs read <pr> | write <pr> <file> | draft | approve | check'); process.exit(2); }
+  const body = execFileSync('gh', ['pr', 'view', pr, '--json', 'body', '-q', '.body']).toString();
+  if (cmd === 'read') { console.log(extract(body) ?? 'No decision log in this pull request yet.'); process.exit(0); }
+  const log = fs.readFileSync(file, 'utf8');
+  const missing = REQUIRED.filter((h) => !new RegExp(`^${h}`, 'm').test(log));
+  if (missing.length) { console.error(`The file is missing: ${missing.join(', ')}`); process.exit(1); }
+  if (/^### Pre-PR review/m.test(log)) { console.error('The pre-PR review results do not go in the pull request. Remove that section.'); process.exit(1); }
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-log-')), 'body.md');
+  fs.writeFileSync(tmp, splice(body, log));
+  execFileSync('gh', ['pr', 'edit', pr, '--body-file', tmp], { stdio: 'inherit' });
+  console.log(`Decision log ${extract(body) === null ? 'added to' : 'replaced in'} ${pr}`);
+}

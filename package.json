@@ -1,0 +1,19 @@
+{
+  "name": "review-home",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Terminal home for pull requests, reviews owed and the Claude Code sessions behind them",
+  "type": "module",
+  "bin": {
+    "review-home": "src/tui.mjs"
+  },
+  "scripts": {
+    "start": "node src/tui.mjs",
+    "dump": "node src/tui.mjs --dump",
+    "setup": "node src/setup.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

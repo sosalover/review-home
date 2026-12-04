@@ -1,0 +1,5 @@
+node_modules
+.DS_Store
+# Your own settings and Jira data; start from the *.example.json files.
+config.json
+data/jira-cache.json
