@@ -44,7 +44,7 @@ This links `/pre-pr-review` and `/update-decision-log` into `~/.claude/skills` a
 | s | Same, but stacked under the session already showing (tmux only) |
 | d | Page through the PR's diff |
 | m | Mark your PR ready for review and pick a reviewer from a ranked list (asks before it does anything) |
-| `n` | Start a session in any cloned repo; the selected PR's repo is offered first. From a project you created, the session is attached to it |
+| `n` | Start a session in any cloned repo; the selected PR's repo is offered first, and the session opens already told which PR it is for. From a project you created, the session is attached to it |
 | `P` | Create a project from a Jira ticket assigned to you |
 | `D` on a project you created | Remove it (its folder and logs are kept) |
 | `x` | Shut down the session for the selected row, after a confirmation: closes the pane it was opened in from here. For a session without a PR that runs in another terminal, stops that process. Nothing leaves the list and it can be resumed |

@@ -135,3 +135,14 @@ export function artifactsFor(pr, clones, sessions) {
   }
   return [...found.values()].sort((a, b) => b.count - a.count);
 }
+
+/**
+ * The first message for a session started from a pull request row, so the session knows which PR it
+ * is for (and, because it names the PR's URL, is linked to that PR on the home page from then on).
+ * kind: 'mine' for your own PR, anything else for one you are reviewing.
+ */
+export function prPrompt(pr, kind) {
+  const what = `pull request ${pr.url} ("${pr.title}", branch ${pr.head} into ${pr.base}, by ${pr.author})`;
+  if (kind === 'mine') return `This session is for my ${what}. Read it with gh pr view and gh pr diff, including its review comments, and tell me in a few lines where it stands. Do not switch branches, change files or post anything until I say what to do.`;
+  return `I am reviewing ${what}. Read its description first (the project context, goals and decision log, if it has them), then the diff with gh pr diff. Tell me what it does, whether the diff matches what the description says, and what you would question. Do not post comments or a review until I ask.`;
+}
