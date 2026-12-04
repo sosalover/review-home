@@ -2,17 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { whoami, orgMembers, fetchPerson, stageOf, suggestReviewers, markReady } from './github.mjs';
 import { findClones, scanSessions, sessionsFor, liveSessions, artifactsFor } from './sessions.mjs';
 import os from 'node:os';
-import { writeProject, projectDir, projectLogPath, projectLogUrl } from './project.mjs';
-import { loadJira, epicOf, keysOf } from './jira.mjs';
+import { writeProject, projectDir, projectLogPath, projectLogUrl, listProjects, saveProject, removeProject, projectFor } from './project.mjs';
+import { loadJira, epicOf, keysOf, keysIn, cachedTickets, fetchMyTickets, mergeTickets } from './jira.mjs';
 import { status as flowStatus } from './setup.mjs';
 import { ROOT, loadConfig, openUrl } from './config.mjs';
 
 let config;
 try { config = loadConfig(); } catch (e) { console.error(e.message); process.exit(1); }
-const jira = loadJira(path.join(ROOT, 'data', 'jira-cache.json'));
+const jira = mergeTickets(loadJira(path.join(ROOT, 'data', 'jira-cache.json')), cachedTickets());
 const argv = process.argv.slice(2);
 const flag = (name) => { const i = argv.indexOf(name); return i === -1 ? null : argv[i + 1] ?? ''; };
 const DUMP = argv.includes('--dump');
@@ -60,7 +61,8 @@ const why = (s) => (s.onBranch ? 'on this branch' : `mentions this PR ${s.mentio
 const state = {
   me: null, tabs: [], active: 0, mode: 'list', msg: '',
   people: { all: null, filter: '', idx: 0, error: null },
-  repos: { filter: '', idx: 0 },
+  repos: { filter: '', idx: 0, project: null },
+  tickets: { all: cachedTickets(), filter: '', idx: 0, loading: false, error: null },
   showHidden: false, confirm: null,
   pick: { list: [], idx: 0, pr: null },
   arts: { list: [], idx: 0, title: '' },
@@ -108,25 +110,20 @@ function buildItems(t, width) {
   };
   items.push({ line: [seg(` ${own ? 'MY' : `${t.login.toUpperCase()}'S`} PULL REQUESTS `, 'head'), seg(`${d.mine.length}`, 'dim')] });
   if (!d.mine.length) items.push({ line: [seg('  None open.', 'dim')] });
-  const groups = new Map();
-  for (const p of d.mine) { const e = epicOf(p, jira); if (!groups.has(e.id)) groups.set(e.id, { e, prs: [] }); groups.get(e.id).prs.push(p); }
-  const ordered = [...groups.values()].sort((a, b) => (a.e.id.startsWith('~') - b.e.id.startsWith('~')) || b.prs.length - a.prs.length);
+  const ordered = groupsFor(d, own);
   for (const g of ordered) {
     items.push({ line: [] });
-    items.push({ line: [seg(` ▸ ${g.e.title}`, 'bold'), seg(`  ${plural(g.prs.length, 'PR', 'PRs')}`, 'dim')], project: own ? g : null });
+    items.push({ line: [seg(` ▸ ${g.e.title}`, 'bold'), seg(`  ${plural(g.prs.length, 'PR', 'PRs')}${g.sessions.length ? `, ${plural(g.sessions.length, 'session', 'sessions')} with no PR` : ''}${g.created ? '  · your project' : ''}`, 'dim')], project: own ? g : null });
     for (const l of wrap(g.e.description, width - 4, 2)) items.push({ line: [seg(`   ${l}`, 'dim')] });
     for (const p of g.prs) items.push(row(p, 'mine'));
+    for (const s of g.sessions) items.push(sessionRow(s, width));
   }
   if (own) {
-    const fl = floating(d);
+    const fl = floating(d, ordered);
     items.push({ line: [] });
     items.push({ line: [seg(' IN PROGRESS, NO PR YET ', 'head'), seg(`${fl.length}`, 'dim'), seg(`   sessions from the last ${FLOAT_DAYS} days not tied to an open PR${state.showHidden ? ', including closed ones' : ''}`, 'dim')] });
-    if (!fl.length) items.push({ line: [seg('  None. N starts a session in any repo.', 'dim')] });
-    for (const s of fl) {
-      const [label, tone] = hidden.has(s.id) ? ['closed', 'idle'] : PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
-      if (width < NARROW) items.push({ line: [seg(' '), seg(pad(label, 12), tone), seg(pad(s.title, Math.max(8, width - 13 - when.length))), seg(when, 'dim')], session: s });
-      else items.push({ line: [seg('  '), seg(pad(label, 12), tone), seg(pad(where, 36), 'accent'), seg(' '), seg(pad(s.title, Math.max(10, width - 51 - when.length))), seg(when, 'dim')], session: s });
-    }
+    if (!fl.length) items.push({ line: [seg('  None. n starts a session in any repo.', 'dim')] });
+    for (const s of fl) items.push(sessionRow(s, width));
   }
   items.push({ line: [] });
   items.push({ line: [seg(` REVIEWS ${own ? 'I OWE' : 'THEY OWE'} `, 'head'), seg(`${d.toReview.length}`, 'dim')] });
@@ -153,11 +150,43 @@ const HIDDEN_FILE = path.join(os.homedir(), '.review-home', 'hidden-sessions.jso
 let hidden = new Set(); try { hidden = new Set(JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8'))); } catch { /* nothing hidden yet */ }
 function setHidden(id, on) { on ? hidden.add(id) : hidden.delete(id); fs.mkdirSync(path.dirname(HIDDEN_FILE), { recursive: true }); fs.writeFileSync(HIDDEN_FILE, JSON.stringify([...hidden])); }
 /** Recent sessions that are not linked to any open pull request on this page. */
-function floating(d) {
+function sessionRow(s, width) {
+  const [label, tone] = hidden.has(s.id) ? ['closed', 'idle'] : PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
+  if (width < NARROW) return { line: [seg(' '), seg(pad(label, 12), tone), seg(pad(s.title, Math.max(8, width - 13 - when.length))), seg(when, 'dim')], session: s };
+  return { line: [seg('  '), seg(pad(label, 12), tone), seg(pad(where, 36), 'accent'), seg(' '), seg(pad(s.title, Math.max(10, width - 51 - when.length))), seg(when, 'dim')], session: s };
+}
+/** Sessions with no open PR that could be listed: recent, still on disk, not closed (unless those are shown). */
+function looseSessions(d) {
   const linked = new Set();
   for (const p of [...d.mine, ...d.toReview, ...d.reviewed]) for (const s of sessionsFor(p, state.clones, state.sessions)) linked.add(s.id);
-  const since = Date.now() - FLOAT_DAYS * 86400000, home = path.join(os.homedir(), '.review-home');
-  return state.sessions.filter((s) => !linked.has(s.id) && (state.showHidden || !hidden.has(s.id)) && s.lastActive > since && !s.cwd.startsWith(home) && fs.existsSync(s.cwd)).slice(0, 12);
+  const home = path.join(os.homedir(), '.review-home');
+  return state.sessions.filter((s) => !linked.has(s.id) && (state.showHidden || !hidden.has(s.id)) && !s.cwd.startsWith(home) && fs.existsSync(s.cwd));
+}
+/**
+ * The page's project groups, in display order. A project you created (P) comes first and collects
+ * PRs and PR-less sessions by Jira key, or sessions started from its heading. Other PRs fall under
+ * their epic as before.
+ */
+function groupsFor(d, own) {
+  const projects = own ? listProjects() : [], groups = new Map();
+  for (const pj of projects) groups.set(pj.id, { e: { id: pj.id, title: pj.title, description: pj.description }, prs: [], sessions: [], created: pj });
+  for (const p of d.mine) {
+    const pj = projectFor(keysOf(p), projects, jira), e = pj ? groups.get(pj.id).e : epicOf(p, jira);
+    if (!groups.has(e.id)) groups.set(e.id, { e, prs: [], sessions: [], created: null });
+    groups.get(e.id).prs.push(p);
+  }
+  if (projects.length) {
+    const since = Date.now() - FLOAT_DAYS * 86400000;
+    for (const s of looseSessions(d)) {
+      const pj = projects.find((x) => x.sessions.includes(s.id)) || (s.lastActive > since ? projectFor(keysIn(`${s.title} ${[...s.branches].join(' ')}`), projects, jira) : null);
+      if (pj) groups.get(pj.id).sessions.push(s);
+    }
+  }
+  return [...groups.values()].sort((a, b) => (!!b.created - !!a.created) || (a.e.id.startsWith('~') - b.e.id.startsWith('~')) || b.prs.length - a.prs.length);
+}
+function floating(d, groups) {
+  const taken = new Set((groups || []).flatMap((g) => g.sessions.map((s) => s.id))), since = Date.now() - FLOAT_DAYS * 86400000;
+  return looseSessions(d).filter((s) => !taken.has(s.id) && s.lastActive > since).slice(0, 12);
 }
 function selectable(items) { return items.map((it, i) => (it.pr || it.project || it.session ? i : -1)).filter((i) => i >= 0); }
 function current(items) { const sel = selectable(items); if (!sel.length) return null; const t = tab(); t.cursor = Math.min(Math.max(t.cursor || 0, 0), sel.length - 1); return { index: sel[t.cursor], item: items[sel[t.cursor]] }; }
@@ -240,9 +269,21 @@ function frame(cols, rows) {
   out.push(fit([seg('─'.repeat(cols), 'dim')], cols));
   const narrow = cols < NARROW, DETAIL = narrow ? 12 : 8, bodyH = Math.max(3, rows - 3 - DETAIL - 2);
 
+  if (state.mode === 'tickets') {
+    const T = state.tickets, list = filteredTickets(), made = new Set(listProjects().map((p) => p.id));
+    out.push(fit([seg(' New project from a Jira ticket assigned to you: ', 'bold'), seg(T.filter), seg('▏', 'accent')], cols));
+    out.push(fit([seg(T.error ? `  ${T.error}` : T.loading ? `  Asking Jira through Claude, about ten seconds…${T.all.length ? ' (showing the last list meanwhile)' : ''}` : '  Pick an epic to cover all its tickets, or a single ticket.', T.error ? 'bad' : 'dim')], cols));
+    T.idx = Math.min(Math.max(T.idx, 0), Math.max(0, list.length - 1));
+    const h = rows - 6, start = Math.max(0, Math.min(T.idx - Math.floor(h / 2), list.length - h));
+    list.slice(start, start + h).forEach((t, i) => out.push(fit([seg(`  ${pad(t.key, 10)} ${pad(t.type, 7)} ${pad(t.status, 12)} ${pad(t.summary, Math.max(20, cols - 62))} ${pad(made.has(t.key) ? 'already a project' : t.parentSummary ? `in ${t.parentKey} ${t.parentSummary}` : '', 26)}`)], cols, start + i === T.idx)));
+    if (!list.length && !T.loading && !T.error) out.push(fit([seg('  No open tickets assigned to you match.', 'dim')], cols));
+    while (out.length < rows - 1) out.push(' '.repeat(cols));
+    out.push(fit([seg(' type to filter   ↑↓ move   Enter create the project   Esc back', 'dim')], cols));
+    return out.slice(0, rows);
+  }
   if (state.mode === 'repos') {
     const P = state.repos, list = filteredRepos();
-    out.push(fit([seg(' New session in: ', 'bold'), seg(P.filter), seg('▏', 'accent')], cols));
+    out.push(fit([seg(P.project ? ` New session for ${P.project.id}, in: ` : ' New session in: ', 'bold'), seg(P.filter), seg('▏', 'accent')], cols));
     P.idx = Math.min(Math.max(P.idx, 0), Math.max(0, list.length - 1));
     const h = rows - 6, start = Math.max(0, Math.min(P.idx - Math.floor(h / 2), list.length - h));
     list.slice(start, start + h).forEach((dir, i) => out.push(fit([seg(`  ${pad(path.basename(dir), 40)} `), seg(dir, 'dim')], cols, start + i === P.idx)));
@@ -316,7 +357,7 @@ function frame(cols, rows) {
   const dl = detail(cur?.item, cols);
   for (let i = 0; i < DETAIL - 1; i++) out.push(fit(dl[i] || [], cols));
   while (out.length < rows - 1) out.push(' '.repeat(cols));
-  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a artifacts m ready N new' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   N new in any repo   x close session   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
+  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x close   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
   return out.slice(0, rows);
 }
 
@@ -341,7 +382,12 @@ function openTab(login) {
   if (i === -1) { state.tabs.push({ login, status: 'loading', data: null, cursor: 0, scroll: 0 }); i = state.tabs.length - 1; load(state.tabs[i]); }
   state.active = i;
 }
-function filteredRepos() { const f = state.repos.filter.toLowerCase(); return [...new Set([...state.clones.values()].flat())].filter((d) => path.basename(d).toLowerCase().includes(f)).sort((a, b) => path.basename(a).localeCompare(path.basename(b))); }
+function filteredRepos() {
+  const f = state.repos.filter.toLowerCase(), first = state.repos.first;
+  return [...new Set([...state.clones.values()].flat())].filter((d) => path.basename(d).toLowerCase().includes(f))
+    .sort((a, b) => ((b === first) - (a === first)) || path.basename(a).localeCompare(path.basename(b)));
+}
+function filteredTickets() { const f = state.tickets.filter.toLowerCase(); return state.tickets.all.filter((t) => `${t.key} ${t.summary} ${t.parentSummary || ''}`.toLowerCase().includes(f)); }
 function filteredPeople() { const P = state.people, f = P.filter.toLowerCase(); return (P.all || []).filter((l) => l.toLowerCase().includes(f)); }
 
 // ---------- sessions ----------
@@ -407,12 +453,38 @@ function onKey(k) {
   state.msg = state.mode === 'list' ? '' : state.msg;
   if (state.confirm) { const c = state.confirm; state.confirm = null; if (k === 'y') c.yes(); return render(); }
   if (k === '\x03') return quit();
+  if (state.mode === 'tickets') {
+    const T = state.tickets, list = filteredTickets();
+    if (k === '\x1b') state.mode = 'list';
+    else if (k === '\x1b[A') T.idx--;
+    else if (k === '\x1b[B') T.idx++;
+    else if (k === '\r') {
+      const t = list[T.idx];
+      if (t) {
+        if (!listProjects().some((p) => p.id === t.key)) saveProject({ id: t.key, title: `${t.key} ${t.summary}`, description: t.parentSummary ? `Part of ${t.parentKey} ${t.parentSummary}.` : '', keys: [t.key], sessions: [] });
+        state.mode = 'list'; tab().cursor = 0; tab().scroll = 0;
+        state.msg = `Project ${t.key} created. Enter opens its orchestrator, n starts a session for it.`;
+      }
+    }
+    else if (k === '\x7f') { T.filter = T.filter.slice(0, -1); T.idx = 0; }
+    else if (k.length === 1 && k >= ' ') { T.filter += k; T.idx = 0; }
+    return render();
+  }
   if (state.mode === 'repos') {
     const P = state.repos, list = filteredRepos();
     if (k === '\x1b') state.mode = 'list';
     else if (k === '\x1b[A') P.idx--;
     else if (k === '\x1b[B') P.idx++;
-    else if (k === '\r') { if (list[P.idx]) { state.mode = 'list'; runClaude([], list[P.idx], `new-${path.basename(list[P.idx])}-${Date.now() % 100000}`.replace(/[^A-Za-z0-9_-]/g, '-'), false); } }
+    else if (k === '\r') {
+      if (list[P.idx]) {
+        state.mode = 'list';
+        // A session started for a project gets a known id, so it can be listed under the project from the start.
+        const id = randomUUID(), pj = P.project;
+        if (pj) saveProject({ ...pj, sessions: [...pj.sessions, id] });
+        runClaude(['--session-id', id, ...(pj ? ['-n', pj.title.slice(0, 60)] : [])], list[P.idx], `s-${id.slice(0, 8)}`, false);
+        if (pj) state.msg += ` · attached to ${pj.id}`;
+      }
+    }
     else if (k === '\x7f') { P.filter = P.filter.slice(0, -1); P.idx = 0; }
     else if (/^[\w.-]$/.test(k)) { P.filter += k; P.idx = 0; }
     return render();
@@ -487,14 +559,14 @@ function onKey(k) {
     }
   }
   else if (k === 'H') { state.showHidden = !state.showHidden; state.msg = state.showHidden ? 'Showing closed sessions too.' : 'Closed sessions hidden.'; }
-  else if (k === 'x') { if (t.login === state.me) state.msg = 'Your own tab stays open.'; else { state.tabs.splice(state.active, 1); state.active = Math.max(0, state.active - 1); } }
+  else if (k === 'x' && !proj?.created) { if (t.login === state.me) state.msg = 'Your own tab stays open.'; else { state.tabs.splice(state.active, 1); state.active = Math.max(0, state.active - 1); } }
   else if (k === 'p') {
     state.mode = 'people'; state.people.filter = ''; state.people.idx = 0;
     if (!config.org) state.people.error = 'Set "org" in config.json to pick people from your GitHub organization.';
     else if (!state.people.all) orgMembers(config.org).then((l) => { state.people.all = l; state.people.error = null; render(); }, (e) => { state.people.error = e.message; render(); });
   }
   else if (k === '\r' && proj) {
-    const dir = writeProject({ epic: proj.e, prs: proj.prs, clones: state.clones, sessions: state.sessions, live: liveSessions(), jira, nextStep });
+    const dir = writeProject({ epic: proj.e, prs: proj.prs, loose: proj.sessions, clones: state.clones, sessions: state.sessions, live: liveSessions(), jira, nextStep });
     const name = `proj-${path.basename(dir)}`;
     runClaude(state.sessions.some((s) => s.cwd === dir) ? ['--continue'] : ['-n', `${proj.e.title} orchestrator`], dir, name, false);
   }
@@ -512,7 +584,21 @@ function onKey(k) {
     else runIn(['less', file], process.env.HOME, `log-${path.basename(file, '.md')}`.replace(/[^A-Za-z0-9_-]/g, '-'), false);
   }
   else if ((k === '\r' || k === 's') && cur?.item.session) resume(cur.item.session, null, k === 's');
-  else if (k === 'N') { state.mode = 'repos'; state.repos = { filter: '', idx: 0 }; }
+  else if (k === 'n' || k === 'N') {
+    // New session in any repo. The selected PR's repo is offered first; on a project you created, the session is attached to it.
+    const g = proj || t.data && groupsFor(t.data, t.login === state.me).find((x) => (p && x.prs.includes(p)) || (cur?.item.session && x.sessions.includes(cur.item.session)));
+    state.mode = 'repos';
+    state.repos = { filter: '', idx: 0, project: g?.created ? listProjects().find((x) => x.id === g.created.id) : null, first: p ? (state.clones.get(p.repo.toLowerCase()) || [])[0] : cur?.item.session?.cwd };
+  }
+  else if (k === 'P') {
+    const T = state.tickets;
+    state.mode = 'tickets'; T.filter = ''; T.idx = 0; T.error = null; T.loading = true;
+    fetchMyTickets(config.jira?.cloudId).then((l) => { T.all = l; mergeTickets(jira, l); }, (e) => { T.error = e.message; }).finally(() => { T.loading = false; render(); });
+  }
+  else if (k === 'x' && proj?.created) {
+    const pj = proj.created;
+    state.confirm = { text: `Remove the project ${pj.id}? Its PRs and sessions go back to the normal lists. Its folder and logs are kept.`, yes: () => { removeProject(pj.id); state.msg = `Project ${pj.id} removed.`; } };
+  }
   else if (k === 'a' && (p || proj)) {
     const list = proj ? projectArtifacts(proj) : artifactsFor(p, state.clones, state.sessions);
     if (!list.length) state.msg = 'No artifact or document links found in the linked sessions.';
@@ -540,11 +626,6 @@ function onKey(k) {
     if (!ss.length) state.msg = 'No local session is linked to this PR. Press n to start one.';
     else if (ss.length === 1) resume(ss[0], p, stack);
     else { state.mode = 'pick'; state.pick = { list: ss, idx: 0, pr: p, stack }; }
-  }
-  else if (k === 'n' && p) {
-    const dir = (state.clones.get(p.repo.toLowerCase()) || [])[0];
-    if (!dir) state.msg = `${p.repoShort} is not cloned under ${(config.cloneRoots || []).join(', ')}`;
-    else runClaude([], dir, windowName(p));
   }
   render();
 }

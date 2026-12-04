@@ -23,3 +23,22 @@ test('without a Jira cache, groups by repository', () => {
   const none = loadJira('/nonexistent/jira-cache.json');
   assert.deepEqual(epicOf(pr('SHOP-101 autocomplete'), none), { id: 'repo-acme/shop', title: 'acme/shop', description: '' });
 });
+
+import { parseTickets, mergeTickets, keysIn } from '../src/jira.mjs';
+
+test('reads a ticket list out of a model reply, dropping anything without a real key', () => {
+  const reply = 'Here you go:\n```json\n[{"key":"SHOP-7","summary":"Cart","status":"To Do","type":"Task","parentKey":"SHOP-1","parentSummary":"Checkout"},{"key":"nope"}]\n```';
+  assert.deepEqual(parseTickets(reply), [{ key: 'SHOP-7', summary: 'Cart', status: 'To Do', type: 'Task', parentKey: 'SHOP-1', parentSummary: 'Checkout' }]);
+  assert.throws(() => parseTickets('no list here'));
+});
+
+test('merges looked-up tickets without overwriting the cache file', () => {
+  const j = mergeTickets({ epics: { 'SHOP-1': { summary: 'Kept', description: 'd' } }, issues: {} }, [
+    { key: 'SHOP-7', summary: 'Cart', status: 'To Do', type: 'Task', parentKey: 'SHOP-1', parentSummary: 'Checkout' },
+    { key: 'SHOP-9', summary: 'Search', status: 'To Do', type: 'Epic', parentKey: null, parentSummary: null },
+  ]);
+  assert.equal(j.epics['SHOP-1'].summary, 'Kept');
+  assert.equal(j.issues['SHOP-7'].epic, 'SHOP-1');
+  assert.equal(j.epics['SHOP-9'].summary, 'Search');
+  assert.deepEqual(keysIn('fix/shop-7-cart and SHOP-9'), ['SHOP-7', 'SHOP-9']);
+});
