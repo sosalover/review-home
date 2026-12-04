@@ -45,6 +45,8 @@ This links `/pre-pr-review` and `/update-decision-log` into `~/.claude/skills` a
 | d | Page through the PR's diff |
 | m | Mark your PR ready for review and pick a reviewer from a ranked list (asks before it does anything) |
 | N | Start a session in any cloned repo, with no PR |
+| x on a session without a PR | Close it: it leaves the list, and its pane is closed if it was opened from here. The transcript is kept |
+| H | Show or hide closed sessions; `x` on a closed one brings it back |
 | a | List artifact and document links from the PR's sessions (or the whole project's); Enter opens one |
 | l | Show the decision log for the PR, or for the project when its heading is selected |
 | Enter on a project heading | Open the project's orchestrator session |
