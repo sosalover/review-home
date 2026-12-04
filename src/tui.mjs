@@ -121,7 +121,7 @@ function buildItems(t, width) {
   if (own) {
     const fl = floating(d, ordered);
     items.push({ line: [] });
-    items.push({ line: [seg(' IN PROGRESS, NO PR YET ', 'head'), seg(`${fl.length}`, 'dim'), seg(`   sessions from the last ${FLOAT_DAYS} days not tied to an open PR${state.showHidden ? ', including closed ones' : ''}`, 'dim')] });
+    items.push({ line: [seg(' IN PROGRESS, NO PR YET ', 'head'), seg(`${fl.length}`, 'dim'), seg(`   sessions from the last ${FLOAT_DAYS} days not tied to an open PR${state.showHidden ? ', including hidden ones' : ''}`, 'dim')] });
     if (!fl.length) items.push({ line: [seg('  None. n starts a session in any repo.', 'dim')] });
     for (const s of fl) items.push(sessionRow(s, width));
   }
@@ -150,8 +150,11 @@ const HIDDEN_FILE = path.join(os.homedir(), '.review-home', 'hidden-sessions.jso
 let hidden = new Set(); try { hidden = new Set(JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8'))); } catch { /* nothing hidden yet */ }
 function setHidden(id, on) { on ? hidden.add(id) : hidden.delete(id); fs.mkdirSync(path.dirname(HIDDEN_FILE), { recursive: true }); fs.writeFileSync(HIDDEN_FILE, JSON.stringify([...hidden])); }
 /** Recent sessions that are not linked to any open pull request on this page. */
+// The live-session registry is read at most once a second, not once per row.
+let liveAt = 0, liveMap = new Map();
+function liveNow() { if (Date.now() - liveAt > 1000) { liveMap = liveSessions(); liveAt = Date.now(); } return liveMap; }
 function sessionRow(s, width) {
-  const [label, tone] = hidden.has(s.id) ? ['closed', 'idle'] : PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
+  const [label, tone] = hidden.has(s.id) ? ['hidden', 'idle'] : liveNow().has(s.id) ? [`● ${PRE[preStage(s)][0]}`, 'good'] : PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
   if (width < NARROW) return { line: [seg(' '), seg(pad(label, 12), tone), seg(pad(s.title, Math.max(8, width - 13 - when.length))), seg(when, 'dim')], session: s };
   return { line: [seg('  '), seg(pad(label, 12), tone), seg(pad(where, 36), 'accent'), seg(' '), seg(pad(s.title, Math.max(10, width - 51 - when.length))), seg(when, 'dim')], session: s };
 }
@@ -361,7 +364,7 @@ function frame(cols, rows) {
   const dl = detail(cur?.item, cols);
   for (let i = 0; i < DETAIL - 1; i++) out.push(fit(dl[i] || [], cols));
   while (out.length < rows - 1) out.push(' '.repeat(cols));
-  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x close   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
+  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x shut down session   h hide   w close tab   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
   return out.slice(0, rows);
 }
 
@@ -420,12 +423,13 @@ function tmuxSetup() {
 }
 /**
  * Show a session next to the home pane. Each session pane is tagged with @rh = its name.
+ * Only panes in this home page's own tmux session are considered, so two home pages never touch each other's panes.
  * One session is docked at a time; the others keep running in background windows and are
  * swapped back in when asked for. With stack, the session is added under the docked ones.
  */
 function dock(args, cwd, name, stack) { // args: the command to run, as argv
   const homeWin = tm('display', '-p', '-t', HOME_PANE, '#{window_id}');
-  const panes = tm('list-panes', '-a', '-F', '#{pane_id}\t#{window_id}\t#{@rh}').split('\n').map((l) => l.split('\t')).filter((x) => x[2]);
+  const panes = tm('list-panes', '-s', '-t', HOME_PANE, '-F', '#{pane_id}\t#{window_id}\t#{@rh}').split('\n').map((l) => l.split('\t')).filter((x) => x[2]);
   const target = panes.find((x) => x[2] === name), docked = panes.filter((x) => x[1] === homeWin);
   if (target && target[1] === homeWin) { tm('select-pane', '-t', target[0]); return 'already open, moved to it'; }
   if (!stack) for (const d of docked) tm('break-pane', '-d', '-s', d[0], '-n', d[2]);
@@ -434,6 +438,11 @@ function dock(args, cwd, name, stack) { // args: the command to run, as argv
   const id = tm('split-window', ...where, '-c', cwd, '-P', '-F', '#{pane_id}', ...args);
   tm('set', '-p', '-t', id, '@rh', name);
   return 'opened';
+}
+/** The tmux pane a session or diff was opened in from here, if it is still open. */
+function paneFor(name) {
+  if (!process.env.TMUX) return null;
+  try { return tm('list-panes', '-s', '-t', HOME_PANE, '-F', '#{pane_id}\t#{@rh}').split('\n').map((l) => l.split('\t')).find((x) => x[1] === name)?.[0] || null; } catch { return null; }
 }
 function runClaude(args, cwd, name, stack) { return runIn(['claude', ...args], cwd, name, stack); }
 function runIn(argv, cwd, name, stack) {
@@ -548,22 +557,22 @@ function onKey(k) {
   else if (k === '\x1b[D') state.active = (state.active - 1 + state.tabs.length) % state.tabs.length;
   else if (/^[1-9]$/.test(k) && state.tabs[+k - 1]) state.active = +k - 1;
   else if (k === 'r') { refreshLocal(); load(t); }
-  else if (k === 'x' && cur?.item.session) {
+  else if (k === 'x' && (p || cur?.item.session)) {
+    // Shut down what is running for this row. Nothing is removed from the list and transcripts are kept.
+    const s = cur.item.session, name = p ? windowName(p) : `s-${s.id.slice(0, 8)}`, label = p ? `${p.repoShort} #${p.number}` : `"${s.title.slice(0, 40)}"`;
+    const pane = paneFor(name), live = s ? liveSessions().get(s.id) : null;
+    if (pane) state.confirm = { text: `Shut down the session for ${label}? Its pane closes. It can be resumed later.`, yes: () => { try { tm('kill-pane', '-t', pane); state.msg = `Shut down ${label}.`; } catch (e) { state.msg = `tmux failed: ${e.message.split('\n')[0]}`; } } };
+    // Only for the exact session on the row: a PR's linked sessions are a looser match, so those are never stopped by process.
+    else if (live) state.confirm = { text: `${label} is running in another terminal (process ${live.pid}). Stop it there? It can be resumed later.`, yes: () => { try { process.kill(live.pid, 'SIGTERM'); state.msg = `Asked ${label} to stop.`; } catch (e) { state.msg = `Could not stop it: ${e.message}`; } } };
+    else state.msg = p ? 'No session for this PR is open in a pane from here.' : 'That session is not running.';
+  }
+  else if (k === 'h' && cur?.item.session) {
     const s = cur.item.session;
     if (hidden.has(s.id)) { setHidden(s.id, false); state.msg = 'Back in the list.'; }
-    else {
-      // A pane opened from here can be closed from here; a session running in some other terminal cannot.
-      let pane = null;
-      if (process.env.TMUX) { try { pane = tm('list-panes', '-a', '-F', '#{pane_id}\t#{@rh}').split('\n').map((l) => l.split('\t')).find((x) => x[1] === `s-${s.id.slice(0, 8)}`)?.[0]; } catch { /* no tmux server */ } }
-      const elsewhere = !pane && liveSessions().has(s.id);
-      state.confirm = {
-        text: `Close "${s.title.slice(0, 40)}"? ${pane ? 'Its pane is closed and it' : 'It'} leaves this list. The transcript is kept.`,
-        yes: () => { if (pane) { try { tm('kill-pane', '-t', pane); } catch { /* already gone */ } } setHidden(s.id, true); state.msg = elsewhere ? 'Hidden. It is still running in another terminal; exit it there.' : 'Closed. H shows closed sessions; x on one brings it back.'; },
-      };
-    }
+    else { setHidden(s.id, true); state.msg = 'Hidden from the list (it is not shut down). H shows hidden sessions; h on one brings it back.'; }
   }
-  else if (k === 'H') { state.showHidden = !state.showHidden; state.msg = state.showHidden ? 'Showing closed sessions too.' : 'Closed sessions hidden.'; }
-  else if (k === 'x' && !proj?.created) { if (t.login === state.me) state.msg = 'Your own tab stays open.'; else { state.tabs.splice(state.active, 1); state.active = Math.max(0, state.active - 1); } }
+  else if (k === 'H') { state.showHidden = !state.showHidden; state.msg = state.showHidden ? 'Showing hidden sessions too.' : 'Hidden sessions are hidden again.'; }
+  else if (k === 'w') { if (t.login === state.me) state.msg = 'Your own tab stays open.'; else { state.tabs.splice(state.active, 1); state.active = Math.max(0, state.active - 1); } }
   else if (k === 'p') {
     state.mode = 'people'; state.people.filter = ''; state.people.idx = 0;
     if (!config.org) state.people.error = 'Set "org" in config.json to pick people from your GitHub organization.';
@@ -599,7 +608,7 @@ function onKey(k) {
     state.mode = 'tickets'; T.filter = ''; T.idx = 0; T.error = null; T.loading = true;
     fetchMyTickets(config.jira?.cloudId).then((l) => { T.all = l; mergeTickets(jira, l); }, (e) => { T.error = e.message; }).finally(() => { T.loading = false; render(); });
   }
-  else if (k === 'x' && proj?.created) {
+  else if (k === 'D' && proj?.created) {
     const pj = proj.created;
     state.confirm = { text: `Remove the project ${pj.id}? Its PRs and sessions go back to the normal lists. Its folder and logs are kept.`, yes: () => { removeProject(pj.id); state.msg = `Project ${pj.id} removed.`; } };
   }
