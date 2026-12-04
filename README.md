@@ -39,16 +39,18 @@ This links `/pre-pr-review` and `/update-decision-log` into `~/.claude/skills` a
 | Up / Down, `j` / `k` | Move between pull requests |
 | Left / Right, `1`-`9` | Switch developer tab |
 | `p` | Pick anyone in the GitHub org and open their page (fetched on demand) |
-| `x` | Close a developer tab |
+| `w` | Close a developer tab |
 | Enter | Resume the Claude Code session linked to the PR |
 | s | Same, but stacked under the session already showing (tmux only) |
 | d | Page through the PR's diff |
 | m | Mark your PR ready for review and pick a reviewer from a ranked list (asks before it does anything) |
 | `n` | Start a session in any cloned repo; the selected PR's repo is offered first. From a project you created, the session is attached to it |
 | `P` | Create a project from a Jira ticket assigned to you |
-| `x` on a project you created | Remove it (its folder and logs are kept) |
-| x on a session without a PR | Close it: it leaves the list, and its pane is closed if it was opened from here. The transcript is kept |
-| H | Show or hide closed sessions; `x` on a closed one brings it back |
+| `D` on a project you created | Remove it (its folder and logs are kept) |
+| `x` | Shut down the session for the selected row, after a confirmation: closes the pane it was opened in from here. For a session without a PR that runs in another terminal, stops that process. Nothing leaves the list and it can be resumed |
+| `X` on a session without a PR | End it: shut it down and drop it from the list in one step, after a confirmation. The transcript stays on disk, and `H` then `h` brings it back |
+| `h` on a session without a PR | Hide it from the list without shutting it down; `h` again on a hidden one brings it back |
+| `H` | Show or hide hidden sessions |
 | a | List artifact and document links from the PR's sessions (or the whole project's); Enter opens one |
 | l | Show the decision log for the PR, or for the project when its heading is selected |
 | Enter on a project heading | Open the project's orchestrator session |
