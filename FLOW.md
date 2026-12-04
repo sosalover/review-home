@@ -80,7 +80,7 @@ touching anything else in the description:
 
 1. **Project context.** Two to four sentences on the project this belongs to and where the PR sits in it.
 2. **Goals of this PR.** What it is meant to achieve, in terms a reviewer can check, and what was left out on purpose.
-3. **Decision log.** Each decision with why, what else was considered, who made the call (human, agent, or agent confirmed by human), and where it shows in the diff. It ends with "Not explained": changes no decision accounts for.
+3. **Decision log.** Each decision with why, who made the call (human, agent, or agent confirmed by human), and where it shows in the diff. It ends with "Not explained": changes no decision accounts for.
 
 ## Projects
 

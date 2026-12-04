@@ -54,7 +54,6 @@ _Updated <YYYY-MM-DD>. Sessions: <session title> (<first 8 characters of the ses
 ### 1. <The decision, as one plain sentence>
 
 - **Why:** <the reason, in one or two sentences>
-- **Considered:** <what else was on the table and why it lost, or "Nothing else">
 - **Made by:** <"Human" | "Agent" | "Agent, confirmed by human">
 - **Where:** <files or areas of the diff this explains>
 

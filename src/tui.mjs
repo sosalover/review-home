@@ -92,20 +92,20 @@ function buildItems(t, width) {
     const [label, tone] = kind === 'mine' ? STAGES[stageOf(p)] : kind === 'toReview' ? ['to review', 'act'] : ['reviewed', 'idle'];
     const right = [];
     if (width < NARROW) {
-      // Sidebar width: the title moves to the detail pane.
+      // Sidebar width: number and title; the repo is in the detail pane.
       if (p.ci === 'FAILURE' || p.ci === 'ERROR') right.push(seg(' CI', 'bad'));
       if (p.log) right.push(seg(' log', 'accent'));
       if (n) right.push(seg(` ${n}s`, 'good'));
       const used = right.reduce((a, s) => a + s[0].length, 0);
-      return { line: [seg(' '), seg(pad(label, 12), tone), seg(pad(`${p.repoShort} #${p.number}`, Math.max(8, width - 13 - used)), 'accent'), ...right], pr: p, kind };
+      return { line: [seg(' '), seg(pad(label, 12), tone), seg(pad(`#${p.number}`, 6), 'accent'), seg(pad(p.title, Math.max(8, width - 19 - used))), ...right], pr: p, kind };
     }
-    const line = [seg('  '), seg(pad(label, 12), tone), seg(pad(`${p.repoShort} #${p.number}`, 36), 'accent'), seg(' ')];
+    const line = [seg('  '), seg(pad(label, 12), tone), seg(pad(`#${p.number}`, 6), 'accent'), seg(' ')];
     if (kind !== 'mine') right.push(seg(` @${p.author}`, 'dim'));
     if (p.ci === 'FAILURE' || p.ci === 'ERROR') right.push(seg(' CI fail', 'bad'));
     if (p.log) right.push(seg(' log', 'accent'));
     if (n) right.push(seg(` ${plural(n, 'session', 'sessions')}`, 'good'));
     const rightLen = right.reduce((a, s) => a + s[0].length, 0);
-    line.push(seg(pad(p.title, Math.max(10, width - 51 - rightLen))), ...right);
+    line.push(seg(pad(p.title, Math.max(10, width - 21 - rightLen))), ...right);
     return { line, pr: p, kind };
   };
   items.push({ line: [seg(` ${own ? 'MY' : `${t.login.toUpperCase()}'S`} PULL REQUESTS `, 'head'), seg(`${d.mine.length}`, 'dim')] });
@@ -234,6 +234,7 @@ function detail(item, width) {
   const p = item.pr, lines = [];
   if (width < NARROW) {
     for (const l of wrap(p.title, width - 2, 2)) lines.push([seg(' ' + l, 'bold')]);
+    lines.push([seg(` ${p.repo} #${p.number}`, 'accent')]);
     const step = item.kind === 'mine' ? nextStep(p) : item.kind === 'toReview' ? `Review requested by ${p.author}` : `Their last review: ${(p.theirReview?.state || 'unknown').toLowerCase().replace('_', ' ')}`;
     lines.push([seg(' Next: ', 'dim'), seg(step, item.kind === 'reviewed' ? null : 'act')]);
     const ci = p.ci === 'SUCCESS' ? seg('CI passing', 'good') : p.ci === 'FAILURE' || p.ci === 'ERROR' ? seg('CI failing', 'bad') : seg(p.ci ? 'CI running' : 'no CI', 'dim');
@@ -247,7 +248,7 @@ function detail(item, width) {
     lines.push(artCount(p));
     return lines;
   }
-  lines.push([seg(' ' + p.title, 'bold')]);
+  lines.push([seg(' ' + p.title, 'bold'), seg(`   ${p.repo} #${p.number}`, 'accent')]);
   const ci = p.ci === 'SUCCESS' ? seg('CI passing', 'good') : p.ci === 'FAILURE' || p.ci === 'ERROR' ? seg('CI failing', 'bad') : seg(p.ci ? 'CI running' : 'no CI', 'dim');
   const step = item.kind === 'mine' ? nextStep(p) : item.kind === 'toReview' ? `Review requested by ${p.author}` : `Their last review: ${(p.theirReview?.state || 'unknown').toLowerCase().replace('_', ' ')}`;
   lines.push([seg(' Next: ', 'dim'), seg(step, item.kind === 'reviewed' ? null : 'act'), seg(`   opened ${ago(Date.parse(p.createdAt))}   +${p.additions} -${p.deletions} in ${plural(p.changedFiles, 'file', 'files')}   `, 'dim'), ci]);
@@ -274,7 +275,7 @@ function frame(cols, rows) {
   tabs.push(seg(' p add developer', 'dim'));
   out.push(fit(tabs, cols));
   out.push(fit([seg('─'.repeat(cols), 'dim')], cols));
-  const narrow = cols < NARROW, DETAIL = narrow ? 12 : 8, bodyH = Math.max(3, rows - 3 - DETAIL - 2);
+  const narrow = cols < NARROW, DETAIL = narrow ? 13 : 8, bodyH = Math.max(3, rows - 3 - DETAIL - 2);
 
   if (state.mode === 'tickets') {
     const T = state.tickets, list = filteredTickets(), made = new Set(listProjects().map((p) => p.id));

@@ -57,7 +57,7 @@ approved them. The review results are for the user. They do not go into the pull
 >    stated reason true of this code?
 > 3. **Undeclared changes.** Anything in the diff that no decision accounts for and that is not listed
 >    under "Not explained".
-> 4. **The reasoning itself.** Decisions whose reason is weak, whose rejected alternative was better,
+> 4. **The reasoning itself.** Decisions whose reason is weak, where a clearly better approach exists,
 >    or that accept a limit a reviewer would not accept. Look hardest at "Made by: Agent".
 > 5. **The code.** Bugs, broken edge cases, missing tests for the behavior the log claims.
 >
