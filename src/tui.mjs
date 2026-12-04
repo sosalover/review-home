@@ -364,7 +364,7 @@ function frame(cols, rows) {
   const dl = detail(cur?.item, cols);
   for (let i = 0; i < DETAIL - 1; i++) out.push(fit(dl[i] || [], cols));
   while (out.length < rows - 1) out.push(' '.repeat(cols));
-  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x shut down   h hide   o browser   p people   w close tab   r refresh   q quit`, 'dim')], cols));
+  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x shut down   X end   h hide   o browser   p people   w close tab   r refresh   q quit`, 'dim')], cols));
   return out.slice(0, rows);
 }
 
@@ -566,6 +566,19 @@ function onKey(k) {
     else if (live) state.confirm = { text: `${label} is running in another terminal (process ${live.pid}). Stop it there? It can be resumed later.`, yes: () => { try { process.kill(live.pid, 'SIGTERM'); state.msg = `Asked ${label} to stop.`; } catch (e) { state.msg = `Could not stop it: ${e.message}`; } } };
     else state.msg = p ? 'No session for this PR is open in a pane from here.' : 'That session is not running.';
   }
+  else if (k === 'X' && cur?.item.session) {
+    // End a PR-less session for good as far as this page goes: stop it if it is running, and drop it from the list.
+    const s = cur.item.session, pane = paneFor(`s-${s.id.slice(0, 8)}`), live = liveSessions().get(s.id), label = `"${s.title.slice(0, 40)}"`;
+    state.confirm = {
+      text: `End ${label}? ${pane ? 'Its pane closes and it' : live ? `It is stopped (process ${live.pid}) and` : 'It'} leaves the list. The transcript stays on disk.`,
+      yes: () => {
+        try { if (pane) tm('kill-pane', '-t', pane); else if (live) process.kill(live.pid, 'SIGTERM'); } catch { /* already gone */ }
+        setHidden(s.id, true);
+        state.msg = `Ended ${label}. H shows ended sessions; h on one brings it back.`;
+      },
+    };
+  }
+  else if (k === 'X') state.msg = 'X ends a session that has no PR. On a PR, x shuts its session down.';
   else if (k === 'h' && cur?.item.session) {
     const s = cur.item.session;
     if (hidden.has(s.id)) { setHidden(s.id, false); state.msg = 'Back in the list.'; }

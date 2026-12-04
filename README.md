@@ -48,6 +48,7 @@ This links `/pre-pr-review` and `/update-decision-log` into `~/.claude/skills` a
 | `P` | Create a project from a Jira ticket assigned to you |
 | `D` on a project you created | Remove it (its folder and logs are kept) |
 | `x` | Shut down the session for the selected row, after a confirmation: closes the pane it was opened in from here. For a session without a PR that runs in another terminal, stops that process. Nothing leaves the list and it can be resumed |
+| `X` on a session without a PR | End it: shut it down and drop it from the list in one step, after a confirmation. The transcript stays on disk, and `H` then `h` brings it back |
 | `h` on a session without a PR | Hide it from the list without shutting it down; `h` again on a hidden one brings it back |
 | `H` | Show or hide hidden sessions |
 | a | List artifact and document links from the PR's sessions (or the whole project's); Enter opens one |
