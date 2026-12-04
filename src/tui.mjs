@@ -171,7 +171,11 @@ function groupsFor(d, own) {
   const projects = own ? listProjects() : [], groups = new Map();
   for (const pj of projects) groups.set(pj.id, { e: { id: pj.id, title: pj.title, description: pj.description }, prs: [], sessions: [], created: pj });
   for (const p of d.mine) {
-    const pj = projectFor(keysOf(p), projects, jira), e = pj ? groups.get(pj.id).e : epicOf(p, jira);
+    // By Jira key first. Failing that, a PR follows the session that produced it: if the PR's strongest
+    // linked session was started from a project, the PR belongs to that project whatever its branch is called.
+    const lead = projects.some((x) => x.sessions.length) ? sessionsFor(p, state.clones, state.sessions)[0] : null;
+    const pj = projectFor(keysOf(p), projects, jira) || (lead && projects.find((x) => x.sessions.includes(lead.id))) || null;
+    const e = pj ? groups.get(pj.id).e : epicOf(p, jira);
     if (!groups.has(e.id)) groups.set(e.id, { e, prs: [], sessions: [], created: null });
     groups.get(e.id).prs.push(p);
   }
