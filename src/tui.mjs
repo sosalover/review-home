@@ -364,7 +364,7 @@ function frame(cols, rows) {
   const dl = detail(cur?.item, cols);
   for (let i = 0; i < DETAIL - 1; i++) out.push(fit(dl[i] || [], cols));
   while (out.length < rows - 1) out.push(' '.repeat(cols));
-  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x shut down session   h hide   w close tab   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
+  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a arts m ready n new P proj' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   P new project   x shut down   h hide   o browser   p people   w close tab   r refresh   q quit`, 'dim')], cols));
   return out.slice(0, rows);
 }
 
@@ -418,7 +418,7 @@ function tmuxSetup() {
   t('set', 'status-left', ' ');
   // Ctrl+] with no prefix: jump to the home pane, or back to the pane you came from.
   t('bind', '-n', 'C-]', 'if', '-F', `#{==:#{pane_id},${HOME_PANE}}`, 'last-pane', `select-pane -t ${HOME_PANE}`);
-  t('set', 'status-right', ' Ctrl+] home <-> session | Ctrl+b z zoom pane | Ctrl+b x close pane ');
+  t('set', 'status-right', ' Ctrl+] home <-> session | Ctrl+b z zoom pane ');
   t('set', 'status-right-length', '80');
 }
 /**
