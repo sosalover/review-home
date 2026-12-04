@@ -61,6 +61,7 @@ const state = {
   me: null, tabs: [], active: 0, mode: 'list', msg: '',
   people: { all: null, filter: '', idx: 0, error: null },
   repos: { filter: '', idx: 0 },
+  showHidden: false, confirm: null,
   pick: { list: [], idx: 0, pr: null },
   arts: { list: [], idx: 0, title: '' },
   ready: { pr: null, list: null, idx: 0, error: null, confirm: false, busy: false },
@@ -119,10 +120,10 @@ function buildItems(t, width) {
   if (own) {
     const fl = floating(d);
     items.push({ line: [] });
-    items.push({ line: [seg(' IN PROGRESS, NO PR YET ', 'head'), seg(`${fl.length}`, 'dim'), seg(`   sessions from the last ${FLOAT_DAYS} days not tied to an open PR`, 'dim')] });
+    items.push({ line: [seg(' IN PROGRESS, NO PR YET ', 'head'), seg(`${fl.length}`, 'dim'), seg(`   sessions from the last ${FLOAT_DAYS} days not tied to an open PR${state.showHidden ? ', including closed ones' : ''}`, 'dim')] });
     if (!fl.length) items.push({ line: [seg('  None. N starts a session in any repo.', 'dim')] });
     for (const s of fl) {
-      const [label, tone] = PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
+      const [label, tone] = hidden.has(s.id) ? ['closed', 'idle'] : PRE[preStage(s)], where = `${path.basename(s.cwd)}${lastBranch(s) ? ` @${lastBranch(s)}` : ''}`, when = ` ${ago(s.lastActive)}`;
       if (width < NARROW) items.push({ line: [seg(' '), seg(pad(label, 12), tone), seg(pad(s.title, Math.max(8, width - 13 - when.length))), seg(when, 'dim')], session: s });
       else items.push({ line: [seg('  '), seg(pad(label, 12), tone), seg(pad(where, 36), 'accent'), seg(' '), seg(pad(s.title, Math.max(10, width - 51 - when.length))), seg(when, 'dim')], session: s });
     }
@@ -148,12 +149,15 @@ function preStage(s) {
   const draft = path.join(s.cwd, '.git', `decision-log-${(lastBranch(s) || 'detached').replace(/[^A-Za-z0-9_.-]/g, '-')}.md`);
   return fs.existsSync(`${draft}.approved`) ? 'approved' : fs.existsSync(draft) ? 'drafted' : 'working';
 }
+const HIDDEN_FILE = path.join(os.homedir(), '.review-home', 'hidden-sessions.json');
+let hidden = new Set(); try { hidden = new Set(JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8'))); } catch { /* nothing hidden yet */ }
+function setHidden(id, on) { on ? hidden.add(id) : hidden.delete(id); fs.mkdirSync(path.dirname(HIDDEN_FILE), { recursive: true }); fs.writeFileSync(HIDDEN_FILE, JSON.stringify([...hidden])); }
 /** Recent sessions that are not linked to any open pull request on this page. */
 function floating(d) {
   const linked = new Set();
   for (const p of [...d.mine, ...d.toReview, ...d.reviewed]) for (const s of sessionsFor(p, state.clones, state.sessions)) linked.add(s.id);
   const since = Date.now() - FLOAT_DAYS * 86400000, home = path.join(os.homedir(), '.review-home');
-  return state.sessions.filter((s) => !linked.has(s.id) && s.lastActive > since && !s.cwd.startsWith(home) && fs.existsSync(s.cwd)).slice(0, 12);
+  return state.sessions.filter((s) => !linked.has(s.id) && (state.showHidden || !hidden.has(s.id)) && s.lastActive > since && !s.cwd.startsWith(home) && fs.existsSync(s.cwd)).slice(0, 12);
 }
 function selectable(items) { return items.map((it, i) => (it.pr || it.project || it.session ? i : -1)).filter((i) => i >= 0); }
 function current(items) { const sel = selectable(items); if (!sel.length) return null; const t = tab(); t.cursor = Math.min(Math.max(t.cursor || 0, 0), sel.length - 1); return { index: sel[t.cursor], item: items[sel[t.cursor]] }; }
@@ -312,7 +316,7 @@ function frame(cols, rows) {
   const dl = detail(cur?.item, cols);
   for (let i = 0; i < DETAIL - 1; i++) out.push(fit(dl[i] || [], cols));
   while (out.length < rows - 1) out.push(' '.repeat(cols));
-  out.push(fit(state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a artifacts m ready N new' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   N new in any repo   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
+  out.push(fit(state.confirm ? [seg(` ${state.confirm.text}   y yes   any other key cancels`, 'act')] : state.msg ? [seg(' ' + state.msg, 'act')] : [seg(narrow ? ' ↑↓ Enter s stack d diff l log a artifacts m ready N new' : ` ↑↓ move   ←→ tab   Enter open session${process.env.TMUX ? '   s open alongside' : ''}   d diff   l decision log   a artifacts   m mark ready   n new session   N new in any repo   x close session   o open in browser   p people   x close tab   r refresh   q quit`, 'dim')], cols));
   return out.slice(0, rows);
 }
 
@@ -401,6 +405,7 @@ function resume(s, p, stack) { if (!fs.existsSync(s.cwd)) { state.msg = `Session
 // ---------- input ----------
 function onKey(k) {
   state.msg = state.mode === 'list' ? '' : state.msg;
+  if (state.confirm) { const c = state.confirm; state.confirm = null; if (k === 'y') c.yes(); return render(); }
   if (k === '\x03') return quit();
   if (state.mode === 'repos') {
     const P = state.repos, list = filteredRepos();
@@ -467,6 +472,21 @@ function onKey(k) {
   else if (k === '\x1b[D') state.active = (state.active - 1 + state.tabs.length) % state.tabs.length;
   else if (/^[1-9]$/.test(k) && state.tabs[+k - 1]) state.active = +k - 1;
   else if (k === 'r') { refreshLocal(); load(t); }
+  else if (k === 'x' && cur?.item.session) {
+    const s = cur.item.session;
+    if (hidden.has(s.id)) { setHidden(s.id, false); state.msg = 'Back in the list.'; }
+    else {
+      // A pane opened from here can be closed from here; a session running in some other terminal cannot.
+      let pane = null;
+      if (process.env.TMUX) { try { pane = tm('list-panes', '-a', '-F', '#{pane_id}\t#{@rh}').split('\n').map((l) => l.split('\t')).find((x) => x[1] === `s-${s.id.slice(0, 8)}`)?.[0]; } catch { /* no tmux server */ } }
+      const elsewhere = !pane && liveSessions().has(s.id);
+      state.confirm = {
+        text: `Close "${s.title.slice(0, 40)}"? ${pane ? 'Its pane is closed and it' : 'It'} leaves this list. The transcript is kept.`,
+        yes: () => { if (pane) { try { tm('kill-pane', '-t', pane); } catch { /* already gone */ } } setHidden(s.id, true); state.msg = elsewhere ? 'Hidden. It is still running in another terminal; exit it there.' : 'Closed. H shows closed sessions; x on one brings it back.'; },
+      };
+    }
+  }
+  else if (k === 'H') { state.showHidden = !state.showHidden; state.msg = state.showHidden ? 'Showing closed sessions too.' : 'Closed sessions hidden.'; }
   else if (k === 'x') { if (t.login === state.me) state.msg = 'Your own tab stays open.'; else { state.tabs.splice(state.active, 1); state.active = Math.max(0, state.active - 1); } }
   else if (k === 'p') {
     state.mode = 'people'; state.people.filter = ''; state.people.idx = 0;
