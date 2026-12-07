@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read or write the standard block (project context, goals, decision log) in a pull request description.
 //   decision-log.mjs read  <pr-url-or-number>
-//   decision-log.mjs write <pr-url-or-number> <markdown-file>
+//   decision-log.mjs write <pr-url-or-number> <markdown-file> [--keep-rest]
 //   decision-log.mjs draft        print where this branch's draft lives before it has a PR
 //   decision-log.mjs approve      record that the user approved the draft and the files as they are now
 //   decision-log.mjs check        exit 0 if that approval still matches the draft and the files
@@ -19,12 +19,30 @@ const BLOCK = /<!-- decision-log:start[^>]*-->([\s\S]*?)<!-- decision-log:end --
 
 /** The log inside a PR description, or null. */
 export function extract(body) { const m = (body || '').match(BLOCK); return m ? m[1].trim() : null; }
-/** The description with its log replaced by `log`, or with the log appended if it had none. */
-export function splice(body, log) {
-  const block = `${START}\n${log.trim()}\n${END}`;
-  body = (body || '').replace(/\r\n/g, '\n');
-  // A function replacement, so "$" in the log is not read as a replacement pattern.
-  return BLOCK.test(body) ? body.replace(BLOCK, () => block) : `${body.trimEnd()}\n\n${block}\n`;
+/** The log without "Considered" entries: the format dropped them, but older logs and older sessions still carry them. */
+export function clean(log) {
+  const out = [];
+  let skipping = false;
+  for (const line of log.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^\s*[-*]\s*\*\*Considered:?\*\*/.test(line)) { skipping = true; continue; }
+    // A dropped entry may wrap onto indented lines; it ends at the next bullet, heading or blank line.
+    if (skipping && /^\s+\S/.test(line) && !/^\s*[-*]\s/.test(line)) continue;
+    skipping = false;
+    out.push(line);
+  }
+  return out.join('\n').trim();
+}
+/**
+ * The new description: the three parts, first and by default alone. Whatever else the old description
+ * held is dropped, unless keepRest is set, in which case it follows the block. Hidden HTML comments are
+ * always kept, after the block: other tools leave markers in them (a Slack thread id, for one).
+ */
+export function compose(body, log, keepRest = false) {
+  const block = `${START}\n${clean(log)}\n${END}`;
+  // A function replacement, so "$" in the text is not read as a replacement pattern.
+  const rest = (body || '').replace(/\r\n/g, '\n').replace(BLOCK, () => '').trim();
+  const tail = keepRest ? rest : (rest.match(/<!--[\s\S]*?-->/g) || []).join('\n');
+  return tail ? `${block}\n\n${tail}\n` : `${block}\n`;
 }
 
 // Real paths on both sides: the skill folder is usually reached through a symlink (~/.claude/skills),
@@ -65,7 +83,8 @@ if (runDirectly) {
   if (missing.length) { console.error(`The file is missing: ${missing.join(', ')}`); process.exit(1); }
   if (/^### Pre-PR review/m.test(log)) { console.error('The pre-PR review results do not go in the pull request. Remove that section.'); process.exit(1); }
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-log-')), 'body.md');
-  fs.writeFileSync(tmp, splice(body, log));
+  const keepRest = process.argv.includes('--keep-rest');
+  fs.writeFileSync(tmp, compose(body, log, keepRest));
   execFileSync('gh', ['pr', 'edit', pr, '--body-file', tmp], { stdio: 'inherit' });
-  console.log(`Decision log ${extract(body) === null ? 'added to' : 'replaced in'} ${pr}`);
+  console.log(`Description of ${pr} is now the project context, goals and decision log${keepRest ? ', followed by what was there before' : ''}.`);
 }

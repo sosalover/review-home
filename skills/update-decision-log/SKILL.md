@@ -5,9 +5,9 @@ description: Write or update the standard pull request description (project cont
 
 # Update the decision log
 
-A pull request description has three parts, in this order: the project context, the goals of this PR,
-and the decision log. A human reviewer reads these instead of the diff. They live between two markers
-in the description, so tools can find them and you can replace them without touching anything else.
+A pull request description is three parts and nothing else, in this order: the project context, the
+goals of this PR, and the decision log. A human reviewer reads these instead of the diff. They sit
+between two markers so tools can find them.
 
 ## Steps
 
@@ -26,8 +26,11 @@ in the description, so tools can find them and you can replace them without touc
    Keep only decisions that show up in this PR's diff. If this session also worked on other PRs, leave
    their decisions out.
 4. **Save it.** `node "<this skill's folder>/decision-log.mjs" write <pr-url> <file>`
-   This replaces only the block between the markers (or appends it) and leaves the rest of the
-   description as it is. Never edit the description by hand for this.
+   This replaces the whole description with the three parts. Anything else that was in it is removed
+   (apart from hidden HTML comments, which other tools use as markers),
+   so before you save, move what a reviewer still needs from the old description into the parts: how
+   the change was checked and what was not checked belong under the goals. Never edit the description
+   by hand for this.
 5. **Report** the PR link, how many decisions the log has, and anything under "Not explained".
 
 ## Format
@@ -65,6 +68,10 @@ _Updated <YYYY-MM-DD>. Sessions: <session title> (<first 8 characters of the ses
 ```
 
 Write "- Nothing." under "Not explained" when every change is covered. The script adds the markers.
+There is no "Considered" entry. If the existing log has them, leave them out; the script strips any
+that remain.
+If the repository's own instructions require something in the description (a list of ported or shared
+files, say), put it at the end of "Goals of this PR" under a short bold label. Do not add a fourth part.
 Nothing else goes in the block. In particular, the results of the pre-PR adversarial review stay out
 of the pull request.
 

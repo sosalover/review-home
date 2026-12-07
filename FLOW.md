@@ -75,8 +75,8 @@ After a push, the session is told to update the decision log if any decision cha
 
 ## The pull request description
 
-Three parts, always in this order, kept between two hidden markers so they can be updated without
-touching anything else in the description:
+Three parts, always in this order, and nothing else. Writing them replaces the whole description; two
+hidden markers around them let tools find them:
 
 1. **Project context.** Two to four sentences on the project this belongs to and where the PR sits in it.
 2. **Goals of this PR.** What it is meant to achieve, in terms a reviewer can check, and what was left out on purpose.
