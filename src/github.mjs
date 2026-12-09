@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { extract } from '../skills/update-decision-log/decision-log.mjs';
+export { countDecisions, plain as plainLog } from '../skills/update-decision-log/decision-log.mjs';
 
 const FIELDS = `fragment F on SearchResultItemConnection{nodes{...on PullRequest{number title url body isDraft createdAt updatedAt additions deletions changedFiles reviewDecision
  repository{nameWithOwner} author{login} baseRefName headRefName

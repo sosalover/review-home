@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read or write the standard block (project context, goals, decision log) in a pull request description.
 //   decision-log.mjs read  <pr-url-or-number>
-//   decision-log.mjs write <pr-url-or-number> <markdown-file>
+//   decision-log.mjs write <pr-url-or-number> <markdown-file> [--keep-rest]
 //   decision-log.mjs draft        print where this branch's draft lives before it has a PR
 //   decision-log.mjs approve      record that the user approved the draft and the files as they are now
 //   decision-log.mjs check        exit 0 if that approval still matches the draft and the files
@@ -19,12 +19,76 @@ const BLOCK = /<!-- decision-log:start[^>]*-->([\s\S]*?)<!-- decision-log:end --
 
 /** The log inside a PR description, or null. */
 export function extract(body) { const m = (body || '').match(BLOCK); return m ? m[1].trim() : null; }
-/** The description with its log replaced by `log`, or with the log appended if it had none. */
-export function splice(body, log) {
-  const block = `${START}\n${log.trim()}\n${END}`;
-  body = (body || '').replace(/\r\n/g, '\n');
-  // A function replacement, so "$" in the log is not read as a replacement pattern.
-  return BLOCK.test(body) ? body.replace(BLOCK, () => block) : `${body.trimEnd()}\n\n${block}\n`;
+/** The log without "Considered" entries: the format dropped them, but older logs and older sessions still carry them. */
+export function clean(log) {
+  const out = [];
+  let skipping = false;
+  for (const line of log.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^\s*[-*]\s*\*\*Considered:?\*\*/.test(line)) { skipping = true; continue; }
+    // A dropped entry may wrap onto indented lines; it ends at the next bullet, heading or blank line.
+    if (skipping && /^\s+\S/.test(line) && !/^\s*[-*]\s/.test(line)) continue;
+    skipping = false;
+    out.push(line);
+  }
+  return out.join('\n').trim();
+}
+const section = (lines, heading) => { const a = lines.findIndex((l) => l.trim() === heading); if (a === -1) return null; let b = lines.findIndex((l, i) => i > a && /^## /.test(l)); if (b === -1) b = lines.length; return [a, b]; };
+
+/** The goals are a list and nothing more: anything between the last bullet and the next part is dropped. */
+export function trimGoals(log) {
+  const lines = log.split('\n'), at = section(lines, '## Goals of this PR');
+  if (!at) return log;
+  const kept = [];
+  let inBullet = false;
+  for (const line of lines.slice(at[0] + 1, at[1])) {
+    if (/^\s*[-*]\s/.test(line)) { kept.push(line); inBullet = true; }
+    else if (inBullet && /^\s+\S/.test(line)) kept.push(line); // a bullet that wraps
+    else inBullet = false;
+  }
+  if (!kept.length) return log; // nothing recognisable as a list: leave it for a person to sort out
+  return [...lines.slice(0, at[0] + 1), '', ...kept, '', ...lines.slice(at[1])].join('\n');
+}
+
+/**
+ * Each numbered decision becomes a disclosure: only its title shows until it is opened.
+ * "Not explained" stays open, since it is the part a reviewer must not miss.
+ */
+export function fold(log) {
+  const lines = log.split('\n'), at = section(lines, '## Decision log');
+  if (!at) return log;
+  const out = lines.slice(0, at[0] + 1);
+  let i = at[0] + 1;
+  while (i < at[1]) {
+    const m = lines[i].match(/^### (\d+\..*)$/);
+    if (!m) { out.push(lines[i++]); continue; }
+    let j = i + 1;
+    while (j < at[1] && !/^#{2,3} /.test(lines[j]) && !/^<details>/.test(lines[j])) j++;
+    const title = m[1].trim().replace(/`([^`]+)`/g, '<code>$1</code>');
+    out.push('<details>', `<summary><b>${title}</b></summary>`, '', lines.slice(i + 1, j).join('\n').trim(), '', '</details>', '');
+    i = j;
+  }
+  return [...out, ...lines.slice(at[1])].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** The log as plain markdown again, for reading in a terminal. */
+export function plain(log) {
+  return log.replace(/<details>\s*\n?<summary>(?:<b>)?(.*?)(?:<\/b>)?<\/summary>/g, (_, t) => `### ${t.replace(/<\/?code>/g, '`')}`).replace(/^<\/details>\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** How many decisions a log holds, in either the folded or the older heading form. */
+export const countDecisions = (log) => (log.match(/^### \d+\.|^<summary>(?:<b>)?\s*\d+\./gm) || []).length;
+
+/**
+ * The new description: the three parts, first and by default alone. Whatever else the old description
+ * held is dropped, unless keepRest is set, in which case it follows the block. Hidden HTML comments are
+ * always kept, after the block: other tools leave markers in them (a Slack thread id, for one).
+ */
+export function compose(body, log, keepRest = false) {
+  const block = `${START}\n${fold(trimGoals(clean(log)))}\n${END}`;
+  // A function replacement, so "$" in the text is not read as a replacement pattern.
+  const rest = (body || '').replace(/\r\n/g, '\n').replace(BLOCK, () => '').trim();
+  const tail = keepRest ? rest : (rest.match(/<!--[\s\S]*?-->/g) || []).join('\n');
+  return tail ? `${block}\n\n${tail}\n` : `${block}\n`;
 }
 
 // Real paths on both sides: the skill folder is usually reached through a symlink (~/.claude/skills),
@@ -65,7 +129,8 @@ if (runDirectly) {
   if (missing.length) { console.error(`The file is missing: ${missing.join(', ')}`); process.exit(1); }
   if (/^### Pre-PR review/m.test(log)) { console.error('The pre-PR review results do not go in the pull request. Remove that section.'); process.exit(1); }
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-log-')), 'body.md');
-  fs.writeFileSync(tmp, splice(body, log));
+  const keepRest = process.argv.includes('--keep-rest');
+  fs.writeFileSync(tmp, compose(body, log, keepRest));
   execFileSync('gh', ['pr', 'edit', pr, '--body-file', tmp], { stdio: 'inherit' });
-  console.log(`Decision log ${extract(body) === null ? 'added to' : 'replaced in'} ${pr}`);
+  console.log(`Description of ${pr} is now the project context, goals and decision log${keepRest ? ', followed by what was there before' : ''}.`);
 }

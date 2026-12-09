@@ -75,12 +75,12 @@ After a push, the session is told to update the decision log if any decision cha
 
 ## The pull request description
 
-Three parts, always in this order, kept between two hidden markers so they can be updated without
-touching anything else in the description:
+Three parts, always in this order, and nothing else. Writing them replaces the whole description; two
+hidden markers around them let tools find them:
 
 1. **Project context.** Two to four sentences on the project this belongs to and where the PR sits in it.
-2. **Goals of this PR.** What it is meant to achieve, in terms a reviewer can check, and what was left out on purpose.
-3. **Decision log.** Each decision with why, who made the call (human, agent, or agent confirmed by human), and where it shows in the diff. It ends with "Not explained": changes no decision accounts for.
+2. **Goals of this PR.** A short list of what it is meant to achieve, in terms a reviewer can check.
+3. **Decision log.** Each decision is a disclosure showing only its title until opened, with why, who made the call (human, agent, or agent confirmed by human), and where it shows in the diff. It ends with "Not explained": changes no decision accounts for.
 
 ## Projects
 
