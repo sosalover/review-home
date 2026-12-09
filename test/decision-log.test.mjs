@@ -31,3 +31,30 @@ test('clean drops Considered entries, including wrapped ones, and nothing else',
   const log = ['### 1. Use a queue', '', '- **Why:** load', '- **Considered:** polling, which', '  was simpler but slower', '- **Made by:** Human', '* **Considered**: nothing', '- **Where:** src/q.js', '', 'We considered this carefully.'].join('\n');
   assert.equal(clean(log), ['### 1. Use a queue', '', '- **Why:** load', '- **Made by:** Human', '- **Where:** src/q.js', '', 'We considered this carefully.'].join('\n'));
 });
+
+import { fold, trimGoals, plain, countDecisions } from '../skills/update-decision-log/decision-log.mjs';
+
+const LOG = ['## Project context', '', 'Ctx.', '', '## Goals of this PR', '', '- One goal', '  that wraps', '- Two', '', 'Not in this PR: the rest', '', '**Checked:** tests', '', '## Decision log', '', '_Updated today._', '', '### 1. Use `compose` for $1', '', '- **Why:** order', '- **Made by:** Human', '', '### 2. Keep markers', '', '- **Why:** tools', '', '### Not explained', '', '- Nothing.'].join('\n');
+
+test('trimGoals keeps the goal bullets and drops what follows them', () => {
+  const out = trimGoals(LOG);
+  assert.match(out, /- One goal\n {2}that wraps\n- Two\n\n## Decision log/);
+  assert.doesNotMatch(out, /Not in this PR|Checked/);
+  assert.equal(trimGoals('## Goals of this PR\n\nJust prose.\n\n## Decision log'), '## Goals of this PR\n\nJust prose.\n\n## Decision log');
+});
+
+test('fold turns numbered decisions into disclosures and leaves Not explained open', () => {
+  const out = fold(LOG);
+  assert.match(out, /<details>\n<summary><b>1\. Use <code>compose<\/code> for \$1<\/b><\/summary>\n\n- \*\*Why:\*\* order\n- \*\*Made by:\*\* Human\n\n<\/details>/);
+  assert.match(out, /<\/details>\n\n### Not explained\n\n- Nothing\.$/);
+  assert.match(out, /_Updated today\._/);
+  assert.equal(fold(out), out, 'folding twice changes nothing');
+  assert.equal(countDecisions(out), 2);
+  assert.equal(countDecisions(LOG), 2);
+});
+
+test('plain gives the folded log back as headings for the terminal', () => {
+  const back = plain(fold(LOG));
+  assert.match(back, /### 1\. Use `compose` for \$1\n\n- \*\*Why:\*\* order/);
+  assert.doesNotMatch(back, /details|summary/);
+});

@@ -28,9 +28,8 @@ between two markers so tools can find them.
 4. **Save it.** `node "<this skill's folder>/decision-log.mjs" write <pr-url> <file>`
    This replaces the whole description with the three parts. Anything else that was in it is removed
    (apart from hidden HTML comments, which other tools use as markers),
-   so before you save, move what a reviewer still needs from the old description into the parts: how
-   the change was checked and what was not checked belong under the goals. Never edit the description
-   by hand for this.
+   so before you save, move what a reviewer still needs from the old description into a goal or a
+   decision. Never edit the description by hand for this.
 5. **Report** the PR link, how many decisions the log has, and anything under "Not explained".
 
 ## Format
@@ -48,19 +47,23 @@ know, ask.>
 - <An outcome this PR is meant to achieve, in terms a reviewer can check>
 - ...
 
-Not in this PR: <what was left out on purpose, or "Nothing left out on purpose">
-
 ## Decision log
 
 _Updated <YYYY-MM-DD>. Sessions: <session title> (<first 8 characters of the session id>)[, ...]._
 
-### 1. <The decision, as one plain sentence>
+<details>
+<summary><b>1. The decision, as one plain sentence</b></summary>
 
 - **Why:** <the reason, in one or two sentences>
 - **Made by:** <"Human" | "Agent" | "Agent, confirmed by human">
 - **Where:** <files or areas of the diff this explains>
 
-### 2. ...
+</details>
+
+<details>
+<summary><b>2. ...</b></summary>
+...
+</details>
 
 ### Not explained
 
@@ -70,8 +73,13 @@ _Updated <YYYY-MM-DD>. Sessions: <session title> (<first 8 characters of the ses
 Write "- Nothing." under "Not explained" when every change is covered. The script adds the markers.
 There is no "Considered" entry. If the existing log has them, leave them out; the script strips any
 that remain.
-If the repository's own instructions require something in the description (a list of ported or shared
-files, say), put it at the end of "Goals of this PR" under a short bold label. Do not add a fourth part.
+Each decision is a disclosure, so a reader sees only the titles until they open one. The title has to
+carry the decision on its own: write it as a full sentence, in plain words, with no markdown in it. Keep
+the blank lines around the bullets, or they will not render as a list. "Not explained" is a normal
+heading and stays open. If you write decisions as "### 1. ..." headings, the script folds them for you.
+The goals are a bullet list and nothing else. Put nothing between the last goal and the decision log:
+no "not in this PR" line, no checked or not-checked notes. The script removes anything left there. If
+something was left out on purpose and a reviewer needs to know, that is a decision; log it.
 Nothing else goes in the block. In particular, the results of the pre-PR adversarial review stay out
 of the pull request.
 

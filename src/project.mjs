@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { stageOf } from './github.mjs';
+import { stageOf, countDecisions } from './github.mjs';
 import { sessionsFor } from './sessions.mjs';
 import { keysOf } from './jira.mjs';
 
@@ -94,7 +94,7 @@ export function writeProject({ epic, prs, clones, sessions, live, jira, nextStep
     const tickets = keysOf(p).map((k) => (jira.issues[k] ? `${k} ${jira.issues[k].summary} (${jira.issues[k].status})` : k));
     out.push(`- Tickets: ${tickets.join('; ') || 'none found'}`);
     out.push(`- Local clone: ${(clones.get(p.repo.toLowerCase()) || []).join(', ') || 'not cloned'}`);
-    out.push(`- Decision log in the PR description: ${p.log ? `yes, ${(p.log.match(/^### \d+\./gm) || []).length} decisions` : 'not written yet'}`);
+    out.push(`- Decision log in the PR description: ${p.log ? `yes, ${countDecisions(p.log)} decisions` : 'not written yet'}`);
     const ss = sessionsFor(p, clones, sessions);
     out.push(ss.length ? '- Sessions:' : '- Sessions: none linked');
     for (const s of ss) {

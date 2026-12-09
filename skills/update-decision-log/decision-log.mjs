@@ -32,13 +32,59 @@ export function clean(log) {
   }
   return out.join('\n').trim();
 }
+const section = (lines, heading) => { const a = lines.findIndex((l) => l.trim() === heading); if (a === -1) return null; let b = lines.findIndex((l, i) => i > a && /^## /.test(l)); if (b === -1) b = lines.length; return [a, b]; };
+
+/** The goals are a list and nothing more: anything between the last bullet and the next part is dropped. */
+export function trimGoals(log) {
+  const lines = log.split('\n'), at = section(lines, '## Goals of this PR');
+  if (!at) return log;
+  const kept = [];
+  let inBullet = false;
+  for (const line of lines.slice(at[0] + 1, at[1])) {
+    if (/^\s*[-*]\s/.test(line)) { kept.push(line); inBullet = true; }
+    else if (inBullet && /^\s+\S/.test(line)) kept.push(line); // a bullet that wraps
+    else inBullet = false;
+  }
+  if (!kept.length) return log; // nothing recognisable as a list: leave it for a person to sort out
+  return [...lines.slice(0, at[0] + 1), '', ...kept, '', ...lines.slice(at[1])].join('\n');
+}
+
+/**
+ * Each numbered decision becomes a disclosure: only its title shows until it is opened.
+ * "Not explained" stays open, since it is the part a reviewer must not miss.
+ */
+export function fold(log) {
+  const lines = log.split('\n'), at = section(lines, '## Decision log');
+  if (!at) return log;
+  const out = lines.slice(0, at[0] + 1);
+  let i = at[0] + 1;
+  while (i < at[1]) {
+    const m = lines[i].match(/^### (\d+\..*)$/);
+    if (!m) { out.push(lines[i++]); continue; }
+    let j = i + 1;
+    while (j < at[1] && !/^#{2,3} /.test(lines[j]) && !/^<details>/.test(lines[j])) j++;
+    const title = m[1].trim().replace(/`([^`]+)`/g, '<code>$1</code>');
+    out.push('<details>', `<summary><b>${title}</b></summary>`, '', lines.slice(i + 1, j).join('\n').trim(), '', '</details>', '');
+    i = j;
+  }
+  return [...out, ...lines.slice(at[1])].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** The log as plain markdown again, for reading in a terminal. */
+export function plain(log) {
+  return log.replace(/<details>\s*\n?<summary>(?:<b>)?(.*?)(?:<\/b>)?<\/summary>/g, (_, t) => `### ${t.replace(/<\/?code>/g, '`')}`).replace(/^<\/details>\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** How many decisions a log holds, in either the folded or the older heading form. */
+export const countDecisions = (log) => (log.match(/^### \d+\.|^<summary>(?:<b>)?\s*\d+\./gm) || []).length;
+
 /**
  * The new description: the three parts, first and by default alone. Whatever else the old description
  * held is dropped, unless keepRest is set, in which case it follows the block. Hidden HTML comments are
  * always kept, after the block: other tools leave markers in them (a Slack thread id, for one).
  */
 export function compose(body, log, keepRest = false) {
-  const block = `${START}\n${clean(log)}\n${END}`;
+  const block = `${START}\n${fold(trimGoals(clean(log)))}\n${END}`;
   // A function replacement, so "$" in the text is not read as a replacement pattern.
   const rest = (body || '').replace(/\r\n/g, '\n').replace(BLOCK, () => '').trim();
   const tail = keepRest ? rest : (rest.match(/<!--[\s\S]*?-->/g) || []).join('\n');

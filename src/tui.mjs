@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { whoami, orgMembers, fetchPerson, stageOf, suggestReviewers, markReady } from './github.mjs';
+import { whoami, orgMembers, fetchPerson, stageOf, suggestReviewers, markReady, countDecisions, plainLog } from './github.mjs';
 import { findClones, scanSessions, sessionsFor, liveSessions, artifactsFor, prPrompt } from './sessions.mjs';
 import os from 'node:os';
 import { writeProject, projectDir, projectLogPath, projectLogUrl, listProjects, saveProject, removeProject, projectFor } from './project.mjs';
@@ -206,7 +206,7 @@ function projectArtifacts(g) {
   for (const p of g.prs) for (const a of artifactsFor(p, state.clones, state.sessions)) if (!found.has(a.url)) found.set(a.url, a);
   return [...found.values()].sort((a, b) => b.count - a.count);
 }
-const decisionCount = (log) => (log.match(/^### \d+\./gm) || []).length;
+const decisionCount = countDecisions;
 const logLine = (p) => [seg(' Decision log: ', 'dim'), p.log ? seg(`${plural(decisionCount(p.log), 'decision', 'decisions')}, l shows it`, 'accent') : seg('none in the PR description. Run /update-decision-log in its session', 'dim')];
 function detail(item, width) {
   if (!item) return [[seg('')]];
@@ -608,7 +608,7 @@ function onKey(k) {
       const dir = path.join(os.homedir(), '.cache', 'review-home', 'logs');
       fs.mkdirSync(dir, { recursive: true });
       file = path.join(dir, `${windowName(p).slice(3)}.md`);
-      fs.writeFileSync(file, `${p.repo} #${p.number}: ${p.title}\n${p.url}\n\n${p.log}\n`);
+      fs.writeFileSync(file, `${p.repo} #${p.number}: ${p.title}\n${p.url}\n\n${plainLog(p.log)}\n`);
     }
     if (!file) state.msg = proj ? 'No project log yet. Press Enter and ask the orchestrator to write it.' : 'No decision log in this PR description. Run /update-decision-log in its session.';
     else runIn(['less', file], process.env.HOME, `log-${path.basename(file, '.md')}`.replace(/[^A-Za-z0-9_-]/g, '-'), false);
